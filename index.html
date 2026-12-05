@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Capitol Steps</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: civic and bright, a game that still feels like class
+   IDEA: a walk-through of the Capitol; each station is one step of how a bill becomes law
+   PICTURE: the live 3D Peachtree street and Capitol fill the whole screen
+   COLOUR and TYPE: Congress blue #1f3b73, marble cream, flag red #b3262e; Public Sans (the U.S. government typeface)
+   LAYOUT: full-bleed 3D, HUD cards in the corners, dialogue tray at the bottom */
+:root{color-scheme:light dark;--card:light-dark(rgba(255,255,255,.95),rgba(16,22,36,.95));--ink:light-dark(#14213d,#eef2fa);--mut:light-dark(#4a5670,#a9b4c9);--line:light-dark(#d6dbe6,#2c3650);--blue:#1f3b73;--red:#b3262e;--ok:#1d7a46;--soft:light-dark(#eef2f9,#1c2640)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#bfdcef;color:var(--ink);font:16px/1.5 "Public Sans",Arial,sans-serif}
+#game{position:fixed;inset:0}#game canvas{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(10,20,40,.22)}
+button{font:inherit;cursor:pointer;border-radius:10px;min-height:44px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f2c230;outline-offset:2px}
+kbd{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:6px;background:var(--soft);border:1px solid var(--line);font:700 13px "Public Sans",Arial,sans-serif;color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<style>
+#hud{position:fixed;top:12px;left:12px;width:min(340px,calc(100% - 150px));padding:12px 14px}
+#hud .t{font-weight:800;font-size:13px;color:var(--mut)}
+#obj{display:block;font-weight:600;font-size:15px;line-height:1.35;margin:2px 0 8px}
+#steps{display:flex;gap:4px;margin:0;padding:0;list-style:none}
+#steps li{flex:1;height:6px;border-radius:3px;background:var(--line)}
+#steps li.on{background:var(--blue)}#steps li.now{background:#f2c230}
+#billtag{margin-top:8px;font-size:13px;color:var(--mut)}#billtag:empty{display:none}
+#score{position:fixed;top:12px;right:12px;padding:10px 14px;text-align:right}
+#score b{display:block;font-size:26px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
+#score span{font-size:13px;color:var(--mut)}
+#prompt{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);padding:8px 16px;border:0;background:var(--blue);color:#fff;font-weight:700;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgba(10,20,40,.3)}
+#prompt kbd{background:#fff;color:var(--blue);border-color:#fff}
+#toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);padding:10px 16px;font-weight:600;max-width:calc(100% - 24px)}
+@media(max-width:600px){#hud{width:calc(100% - 120px)}#obj{font-size:14px}}
+</style>
+<div id="hud" class="card" hidden><span class="t">Capitol Steps</span><span id="obj"></span><ol id="steps"></ol><div id="billtag"></div></div>
+<div id="score" class="card" hidden><b id="pts">0</b><span>of 140 points</span></div>
+<button id="prompt" hidden></button>
+<div id="toast" class="card" hidden></div>
+
+<style>
+#dlg{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:min(760px,calc(100% - 20px));max-height:calc(100% - 120px);overflow:auto;padding:16px 18px}
+.hd{display:flex;align-items:center;gap:10px;font-weight:800}
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;flex:none}
+#dlg p{margin:8px 0}.q{font-weight:700;font-size:17px}.sm{font-size:13px;color:var(--mut)}
+.opts{display:grid;gap:8px;margin-top:10px}
+.op{display:flex;gap:10px;align-items:center;text-align:left;padding:8px 12px;background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+.op:hover:not(:disabled){border-color:var(--blue)}
+.op.bad{opacity:.5;text-decoration:line-through}.op.good{background:#dff3e6;color:#0f3d24;border-color:var(--ok);opacity:1}
+.op:disabled{cursor:default}
+.go{justify-self:end;padding:8px 18px;border:0;background:var(--blue);color:#fff;font-weight:700}
+.fb .okc{color:var(--ok)}.fb .noc{color:var(--red)}
+.vr{display:grid;grid-template-columns:76px minmax(0,1fr) 80px;gap:10px;align-items:center;margin:10px 0;font-weight:700}
+.vb{position:relative;height:22px;border-radius:6px;background:var(--soft);overflow:hidden;display:flex}
+.vb i{display:block;height:100%}.vb .y{background:#2f7bd0}.vb .n{background:#c9545b}
+.vb b{position:absolute;top:0;bottom:0;width:3px;background:var(--ink)}
+.vc{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+</style>
+<div id="dlg" class="card" hidden role="dialog" aria-live="polite"></div>
+
+<style>
+#pad{position:fixed;right:14px;bottom:84px;display:none;grid-template-columns:repeat(3,52px);gap:6px}
+#pad button{background:var(--card);border:1px solid var(--line);color:var(--ink);font-weight:800;touch-action:none}
+@media(pointer:coarse){#pad.on{display:grid}}
+</style>
+<div id="pad"><span></span><button data-key="w" aria-label="Forward">▲</button><span></span><button data-key="a" aria-label="Left">◀</button><button data-key="s" aria-label="Back">▼</button><button data-key="d" aria-label="Right">▶</button></div>
+
+<style>
+.over{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(14,26,52,.35)}
+#title{overflow:auto}
+#title .card{width:min(900px,100%);padding:24px 26px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start}
+.stagewrap{position:sticky;top:0;display:grid;gap:8px;justify-items:center}
+#stage{width:300px;height:400px;border-radius:14px;background:#dfe7f3;display:block}
+.picks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:6px}
+.pick{padding:0;border:2px solid var(--line);background:#dfe7f3;overflow:hidden;min-height:0;aspect-ratio:3/4}
+.pick canvas{display:block;width:100%;height:100%}
+.pick[aria-pressed=true]{border-color:var(--red);box-shadow:0 0 0 3px rgba(179,38,46,.25)}
+.pick:hover{border-color:var(--blue)}
+@media(max-width:760px){#title .card{grid-template-columns:minmax(0,1fr)}.stagewrap{position:static;order:-1}#stage{width:200px;height:260px}.picks{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#title h1{margin:0;font-size:44px;line-height:1.05;font-weight:800;color:var(--blue)}
+:root[data-theme=dark] #title h1{color:#9fb8ec}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #title h1{color:#9fb8ec}}
+#title p{margin:10px 0 18px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:10px}
+label{display:block;font-size:13px;font-weight:700;color:var(--mut);margin-bottom:4px}
+input,select{width:100%;font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--ink)}
+#start{width:100%;margin-top:14px;border:0;background:var(--red);color:#fff;font-weight:800;font-size:18px}
+#start:disabled{opacity:.6}
+.ctl{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px;color:var(--mut)}
+#cert .paper{width:min(640px,100%);padding:30px;text-align:center;background:#fbf8f1;color:#14213d;border:8px double #1f3b73;border-radius:6px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+#cert .k{font-weight:800;font-size:13px;color:#b3262e;margin:0}
+#cert h2{font-size:40px;line-height:1.05;margin:10px 0}
+#cert .big{display:flex;justify-content:center;gap:28px;margin:16px 0;font-size:40px;font-weight:800;color:#1f3b73}
+#cert .big small{font-size:18px;color:#4a5670}
+#cert dl{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 22px;margin:0 0 12px;font-size:14px}
+#cert dt{color:#4a5670}#cert dd{margin:0;font-weight:700}
+#cert .btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+#cert .btns button{padding:0 18px;border:0;font-weight:700;background:#1f3b73;color:#fff}
+#cert .btns button+button{background:#e3e7f0;color:#14213d}
+</style>
+<div id="title" class="over"><div class="card"><div>
+  <h1>Capitol Steps</h1>
+  <p>Walk your own bill through Congress: the hopper, committee, the House floor, the Senate, a conference and the President's desk.</p>
+  <div id="f">
+    <div class="row">
+      <div><label for="nm">Your name</label><input id="nm" autocomplete="off" maxlength="40" required></div>
+      <div><label for="pd">Period</label><select id="pd"><option>2nd</option><option>3rd</option><option>4th</option></select></div>
+    </div>
+    <div style="margin-top:12px"><label id="picklab">Pick your character</label><div class="picks" role="group" aria-labelledby="picklab"><button type="button" class="pick" data-i="0" aria-pressed="true" aria-label="Short hair, deep brown skin"><canvas width="150" height="200"></canvas></button><button type="button" class="pick" data-i="1" aria-pressed="false" aria-label="Parted hair, medium skin"><canvas width="150" height="200"></canvas></button><button type="button" class="pick" data-i="2" aria-pressed="false" aria-label="Parted hair, light skin"><canvas width="150" height="200"></canvas></button><button type="button" class="pick" data-i="3" aria-pressed="false" aria-label="Long hair, deep brown skin"><canvas width="150" height="200"></canvas></button><button type="button" class="pick" data-i="4" aria-pressed="false" aria-label="Hair in buns, medium skin"><canvas width="150" height="200"></canvas></button><button type="button" class="pick" data-i="5" aria-pressed="false" aria-label="Long hair, light skin"><canvas width="150" height="200"></canvas></button></div></div>
+    <button id="start" type="button" disabled>Loading 3D…</button>
+    <p id="err" class="sm" hidden></p>
+  </div>
+  <ul class="ctl"><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to walk</li><li><kbd>E</kbd> or <kbd>Space</kbd> to talk · click or press <kbd>1</kbd>–<kbd>4</kbd> to answer</li><li>About 10–15 minutes. Prototype: Peachtree Street and the Capitol.</li><li>3D models: KayKit City Builder Bits by Kay Lousberg; buildings, characters and animations by Quaternius (CC0).</li></ul>
+</div><div class="stagewrap"><canvas id="stage" width="300" height="400" aria-label="Your character"></canvas><span class="sm">Your character</span></div></div></div>
+<div id="cert" class="over" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>if(!window.THREE)document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"><\/script>')</script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
+<script>
+addEventListener('error',e=>{const p=document.getElementById('err');if(p){p.hidden=false;p.textContent='Error: '+e.message}});
+(async()=>{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fail=m=>{$('#start').textContent=m;$('#start').disabled=true};
+if(!window.THREE||!THREE.GLTFLoader||!THREE.SkeletonUtils){fail('3D engine could not load');return}
+let renderer;
+try{renderer=new THREE.WebGLRenderer({antialias:true})}catch(e){fail('This device cannot run 3D (WebGL)');return}
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));renderer.outputEncoding=THREE.sRGBEncoding;
+const wrap=$('#game');wrap.appendChild(renderer.domElement);
+const camera=new THREE.PerspectiveCamera(55,1,.1,320);
+const fit=()=>{const w=wrap.clientWidth,h=wrap.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()};
+const ro=new ResizeObserver(fit);ro.observe(wrap);fit();
+const lin=c=>new THREE.Color(c).convertSRGBToLinear();
+
+/* ---------- loading the models ---------- */
+const man=new THREE.LoadingManager();
+man.onProgress=(u,a,b)=>{$('#start').textContent=`Loading the town… ${Math.round(a/b*100)}%`};
+const gl=new THREE.GLTFLoader(man),tl=new THREE.TextureLoader(man);
+const glb=u=>new Promise((r,j)=>gl.load('models/'+u,r,undefined,()=>j(new Error('Could not load '+u))));
+const img=(u,pal)=>new Promise((r,j)=>tl.load('models/'+u,t=>{t.flipY=false;t.encoding=THREE.sRGBEncoding;if(pal){t.magFilter=t.minFilter=THREE.NearestFilter;t.generateMipmaps=false}r(t)},undefined,()=>j(new Error('Could not load '+u))));
+const PALS=['red','blue','green','yellow','light','light2','grey','darkblue','dark','darkpurple','signs'];
+const LIB={},SK={},PAL={};
+try{
+  const [city,bld,male,female,hair,anims]=await Promise.all([...['city.json','buildings.json','male.json','female.json','hair.json'].map(glb),
+    fetch('models/anims.json').then(r=>{if(!r.ok)throw new Error('Could not load anims.json');return r.json()})]);
+  Object.assign(LIB,{city:city.scene,bld:bld.scene,male:male.scene,female:female.scene,hair:hair.scene});
+  {const b64=anims.buffers[0].uri.split(',')[1],raw=atob(b64),bin=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bin[i]=raw.charCodeAt(i);
+   const acc=i=>{const a=anims.accessors[i],bv=anims.bufferViews[a.bufferView],n={SCALAR:1,VEC3:3,VEC4:4}[a.type];return new Float32Array(bin.buffer,bv.byteOffset,a.count*n)};
+   LIB.clips=anims.animations.map(an=>{let dur=0;const tracks=an.channels.map(c=>{const sm=an.samplers[c.sampler],T=acc(sm.input);dur=Math.max(dur,T[T.length-1]);
+     return{name:anims.nodes[c.target.node].name+'.'+(c.target.path==='rotation'?'quaternion':'position'),times:T,values:acc(sm.output)}});return{name:an.name,duration:dur,tracks}})}
+  for(const s of['male_light','male_dark','female_light','female_dark'])SK[s]=await img(s+'.jpg');
+  for(const p of PALS)PAL[p]=await img('pal/'+p+'.png',true);
+}catch(e){fail(e.message);return}
+
+/* ---------- building blocks ---------- */
+const mc=new Map();
+const M=c=>{if(!mc.has(c))mc.set(c,new THREE.MeshLambertMaterial({color:lin(c)}));return mc.get(c)};
+let W;
+function world(bg,fog,near=40,far=125){const scene=new THREE.Scene();scene.background=lin(bg);if(fog)scene.fog=new THREE.Fog(lin(bg),near,far);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x8a8070,1.05));const d=new THREE.DirectionalLight(0xfff1dc,1.15);d.position.set(18,30,22);scene.add(d);
+  return{scene,cols:[],npcs:[],chars:[],cars:[],door:null,bound:null}}
+function add(m,x,y,z){m.position.set(x,y,z);W.scene.add(m);return m}
+function box(w,h,d,c,x,y,z,solid){const m=add(new THREE.Mesh(new THREE.BoxGeometry(w,h,d),c.isMaterial?c:M(c)),x,y+h/2,z);if(solid)W.cols.push({x1:x-w/2,x2:x+w/2,z1:z-d/2,z2:z+d/2});return m}
+function cyl(r1,r2,h,c,x,y,z,solid,seg=12){const m=add(new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,seg),M(c)),x,y+h/2,z);if(solid){const r=Math.max(r1,r2);W.cols.push({x1:x-r,x2:x+r,z1:z-r,z2:z+r})}return m}
+function flat(w,d,c,x,z,y=.01){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),c.isMaterial?c:M(c));m.rotation.x=-Math.PI/2;return add(m,x,y,z)}
+function tex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=4;t.encoding=THREE.sRGBEncoding;return t}
+function words(str,w,h,fg='#fff',bg=null,size=70){return new THREE.MeshBasicMaterial({transparent:!bg,map:tex(512,Math.round(512*h/w),(g,a,b)=>{if(bg){g.fillStyle=bg;g.fillRect(0,0,a,b)}g.fillStyle=fg;let s=size;const f=()=>g.font=`800 ${s}px "Public Sans",Arial,sans-serif`;f();while(g.measureText(str).width>a*.92&&s>14){s-=2;f()}g.textAlign='center';g.textBaseline='middle';g.fillText(str,a/2,b/2+3)})})}
+function floorLabel(str,x,z,w=9){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,w/6),words(str,w,w/6,'rgba(20,33,61,.85)'));m.rotation.x=-Math.PI/2;add(m,x,.04,z)}
+function label(str){const t=tex(256,64,g=>{g.fillStyle='rgba(20,33,61,.86)';g.fillRect(6,6,244,52);g.fillStyle='#fff';g.font='700 28px "Public Sans",Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(str,128,33)});
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false}));s.scale.set(2.3,.58,1);s.renderOrder=9;return s}
+const flagTex=tex(190,100,g=>{for(let i=0;i<13;i++){g.fillStyle=i%2?'#fff':'#b3262e';g.fillRect(0,i*100/13,190,100/13+1)}g.fillStyle='#1f3b73';g.fillRect(0,0,76,54);g.fillStyle='#fff';for(let r=0;r<5;r++)for(let c=0;c<6;c++)g.fillRect(6+c*12+(r%2)*5,5+r*10,3,3)});
+function flag(x,y,z,w=2.2,rot=0){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,w*.53),new THREE.MeshBasicMaterial({map:flagTex,side:THREE.DoubleSide}));m.rotation.y=rot;return add(m,x,y,z)}
+const blobMat=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,map:tex(64,64,g=>{const r=g.createRadialGradient(32,32,2,32,32,31);r.addColorStop(0,'rgba(0,0,0,.42)');r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,64,64)})});
+const blobGeo=new THREE.PlaneGeometry(1.5,1.5).rotateX(-Math.PI/2);
+/* models: KayKit city pieces and Quaternius buildings */
+const palMats={};
+function palMat(p){if(!palMats[p])palMats[p]=new THREE.MeshStandardMaterial({map:PAL[p],roughness:.85,metalness:0});return palMats[p]}
+function place(lib,name,x,z,rot=0,s=5,o={}){const src=LIB[lib].getObjectByName(name);if(!src)return null;const m=src.clone();m.position.set(x,o.y||0,z);m.rotation.y=rot;
+  if(o.sy)m.scale.set(s,o.sy,s);else m.scale.setScalar(s);
+  if(o.pal){const pm=palMat(o.pal);m.traverse(c=>{if(c.isMesh)c.material=pm})}
+  W.scene.add(m);if(o.solid){m.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(m),k=o.shrink||.15;W.cols.push({x1:b.min.x+k,x2:b.max.x-k,z1:b.min.z+k,z2:b.max.z-k})}return m}
+for(const k of['city'])LIB[k].traverse(c=>{if(c.isMesh){c.material.metalness=0;c.material.roughness=.85}});
+
+/* ---------- people (Quaternius base characters + animation library) ---------- */
+const BODY={male:{foot:.086,waist:1.072,neck:1.52,hand:.706},female:{foot:.071,waist:1.055,neck:1.485,hand:.641}};
+function clothMat(o){const B=BODY[o.sex];const m=new THREE.MeshStandardMaterial({map:SK[o.sex+'_'+o.skin],roughness:.78,metalness:0});m.color.copy(lin(o.tint||0xffffff));
+  const u={uB:{value:new THREE.Vector4(B.foot+.03,B.waist,B.neck+.01,B.hand-.015)},uTop:{value:lin(o.top)},uBottom:{value:lin(o.bottom||0x2b2f3a)},uShoe:{value:lin(o.shoe||0x1c1c1e)},uShirt:{value:lin(o.shirt||0xf2f2f2)},uInner:{value:o.jacket?1:0}};
+  m.onBeforeCompile=s=>{Object.assign(s.uniforms,u);
+    s.vertexShader='varying vec3 vBind;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvBind=position;');
+    s.fragmentShader='varying vec3 vBind;\nuniform vec4 uB;uniform vec3 uTop;uniform vec3 uBottom;uniform vec3 uShoe;uniform vec3 uShirt;uniform float uInner;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+{float ax=abs(vBind.x);float y=vBind.y;
+ float shoe=1.0-step(uB.x,y);
+ float pants=(1.0-step(uB.y,y))*(1.0-shoe);
+ float belt=step(uB.y-0.025,y)*(1.0-step(uB.y+0.005,y));
+ float nk=uB.z-((ax<0.08&&vBind.z>0.0)?0.035:0.0);
+ float top=step(uB.y,y)*(1.0-step(nk,y))*(1.0-step(uB.w,ax));
+ float inner=top*uInner*(1.0-step(0.05,ax))*step(0.0,vBind.z)*step(uB.y+0.12,y);
+ vec3 cc=diffuseColor.rgb;
+ cc=mix(cc,uTop,top);cc=mix(cc,uShirt,inner);cc=mix(cc,uBottom,pants);cc=mix(cc,vec3(0.02,0.015,0.01),belt);cc=mix(cc,uShoe,shoe);
+ diffuseColor.rgb=cc;}`)};
+  m.customProgramCacheKey=()=>'cloth1';return m}
+function hairMat(src,c){const m=src.clone();m.color.copy(lin(c));m.metalness=0;m.roughness=.7;m.side=THREE.DoubleSide;return m}
+/* animation: our own sampler drives the exact bones each skinned mesh uses */
+const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
+const CL={};for(const c of LIB.clips)CL[c.name]={dur:c.duration||1,tr:c.tracks.map(t=>{const i=t.name.lastIndexOf('.');let nd=t.name.slice(0,i);const b=nd.match(/\[([^\]]+)\]$/);if(b)nd=b[1];return{k:norm(nd),q:/quaternion$/.test(t.name),T:t.times,V:t.values}})};
+const _s=[0,0,0,0],_tq=new THREE.Quaternion(),_tv=new THREE.Vector3();
+function sample(tr,t,out){const T=tr.T,n=T.length,w=tr.q?4:3,V=tr.V;
+  if(n<2||t<=T[0]){for(let j=0;j<w;j++)out[j]=V[j];return}if(t>=T[n-1]){for(let j=0;j<w;j++)out[j]=V[(n-1)*w+j];return}
+  let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(T[m]<=t)lo=m;else hi=m}const k=(t-T[lo])/(T[hi]-T[lo]);
+  if(tr.q)THREE.Quaternion.slerpFlat(out,0,V,lo*4,V,hi*4,k);else for(let j=0;j<3;j++)out[j]=V[lo*3+j]+(V[hi*3+j]-V[lo*3+j])*k}
+function animator(bk){const st={cur:null,t:0,prev:null,pt:0,f:1,fd:.3,ts:1,once:false,back:null};
+  const apply=(c,t,w)=>{for(const tr of c.tr){const b=bk[tr.k];if(!b)continue;sample(tr,t,_s);
+    if(tr.q){if(w>=1)b.quaternion.fromArray(_s);else b.quaternion.slerp(_tq.fromArray(_s),w)}else{if(w>=1)b.position.fromArray(_s);else b.position.lerp(_tv.fromArray(_s),w)}}};
+  st.update=dt=>{if(!st.cur)return;const c=CL[st.cur];st.t+=dt*st.ts;
+    if(st.once&&st.t>=c.dur){st.once=false;st.play(st.back,.3);return st.update(0)}
+    const t=st.once?Math.min(st.t,c.dur):st.t%c.dur;
+    if(st.prev&&st.f<1){const p=CL[st.prev];st.pt+=dt;apply(p,st.pt%p.dur,1);st.f=Math.min(1,st.f+dt/st.fd);apply(c,t,st.f)}else apply(c,t,1)};
+  st.play=(n,fd=.3,ts=1)=>{if(!CL[n])return;st.ts=ts;if(n===st.cur&&!st.once)return;st.once=false;st.prev=st.cur;st.pt=st.t;st.cur=n;st.t=0;st.fd=fd;st.f=st.prev&&fd>0?0:1};
+  return st}
+function makeChar(o){
+  const src=LIB[o.sex].getObjectByName(o.sex==='male'?'Male':'Female');
+  const body=THREE.SkeletonUtils.clone(src);body.scale.setScalar(1.25);
+  const g=new THREE.Group();g.add(body);
+  const byName={};body.traverse(c=>{if(c.name&&!byName[c.name])byName[c.name]=c});
+  let bodyMesh=null;const meshes=[];body.traverse(c=>{if(c.isSkinnedMesh)meshes.push(c)});
+  for(const c of meshes){c.frustumCulled=false;const sk=c.skeleton;
+    c.bind(new THREE.Skeleton(sk.bones.map(b=>byName[b.name]||b),sk.boneInverses),c.bindMatrix);
+    const n=c.material.name||'';if(n.indexOf('Superhero')>=0){bodyMesh=c;c.material=clothMat(o)}else if(n.indexOf('Hair')>=0)c.material=hairMat(c.material,o.hairColor)}
+  const bk={};const sm=bodyMesh||meshes[0];if(sm)for(const b of sm.skeleton.bones){b.matrixAutoUpdate=true;bk[norm(b.name)]=b}
+  for(const hn of o.hair||[]){const root=LIB.hair.getObjectByName(hn);if(!root||!bodyMesh)continue;let s=null;root.traverse(c=>{if(c.isSkinnedMesh)s=c});if(!s)continue;
+    const h=new THREE.SkinnedMesh(s.geometry,hairMat(s.material,o.hairColor));h.frustumCulled=false;
+    bodyMesh.parent.add(h);h.bind(new THREE.Skeleton(s.skeleton.bones.map(b=>bk[norm(b.name)]||bk[norm(b.name.replace(/_\d+$/,''))]),s.skeleton.boneInverses),s.bindMatrix)}
+  {const b=new THREE.Mesh(blobGeo,blobMat);b.position.y=.05;b.renderOrder=1;g.add(b)}
+  if(o.name){const l=label(o.name);l.position.y=2.85;g.add(l)}
+  const an=animator(bk);
+  const ch={g,mixer:an,play:(n,f=.3,ts=1)=>an.play(n,f,ts),once(n,back='Idle_Loop'){an.play(n,.2);an.once=true;an.back=back}};
+  an.play(o.anim||'Idle_Loop',0);an.update(Math.random()*2);
+  return ch}
+function npc(o,x,z,rot=0){const ch=makeChar(o);const g=ch.g;g.position.set(x,0,z);g.rotation.y=rot;W.scene.add(g);W.chars.push(ch);const n={...o,g,ch,rot,w:W};W.npcs.push(n);return n}
+function extra(o,x,z,rot=0,y=0){const ch=makeChar(o);ch.g.position.set(x,y,z);ch.g.rotation.y=rot;W.scene.add(ch.g);W.chars.push(ch);return ch}
+const SKINS=[{skin:'dark'},{skin:'dark',tint:0xe2c2a6},{skin:'light',tint:0xc8946e},{skin:'light',tint:0xe7c3a2},{skin:'light'}];
+const TOPS=[0x1f3b73,0x7a2e3b,0x3e5c3a,0x445a73,0x6b6f78,0xd9822b,0x2f6f73,0x8a6d3b,0xb3262e,0x5b4a7a];
+const BOTS=[0x2b2f3a,0x3b5a8a,0x55595f,0x3a3328,0x1f2430];
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647,pick=a=>a[Math.floor(rnd()*a.length)];
+function randomPerson(){const f=rnd()<.5;return{sex:f?'female':'male',...pick(SKINS),hair:f?[pick(['Hair_Long','Hair_Buns','Hair_BuzzedFemale'])]:pick([['Hair_SimpleParted'],['Hair_Buzzed'],['Hair_Buzzed','Hair_Beard']]),
+  hairColor:pick([0x1b1410,0x2a1a10,0x4a3020,0x6b4a2a,0x8a8a8a,0xb08a50]),top:pick(TOPS),bottom:pick(BOTS),jacket:rnd()<.5}}
+
+/* ---------- outside: Peachtree Street ---------- */
+const OUT=W=world(0xbfdcef,true,38,125);
+flat(300,300,0x86b86f,0,0);
+for(let z=75;z>=-5;z-=10)place('city',z===25?'road_straight_crossing':'road_straight',0,z,0,5,{y:.01});
+place('city','road_junction',0,-15,0,5,{y:.01});
+for(const x of[10,20,30,40,50,60,70])for(const s of[-1,1])place('city','road_straight',s*x,-15,Math.PI/2,5,{y:.01});
+const ROW=[['2Story_Sign','signs'],['3Story_Balcony','red'],['2Story_Columns','light'],['4Story_Center','blue'],['2Story_Balcony','yellow'],['6Story_Stack','grey'],['2Story_Stairs','green'],['1Story_Sign','signs'],
+  ['3Story_Balcony','darkblue'],['2Story_GableRoof','light2'],['4Story_Center','red'],['2Story_Columns','dark'],['3Story_Slim','yellow'],['2Story_Balcony','blue']];
+let bi=0;
+for(const side of[-1,1])for(let k=0;k<7;k++){const z=55-k*10,[nm,p]=ROW[bi++%ROW.length];
+  place('city','base',side*10,z,0,5,{sy:1,y:.01});
+  place('bld',nm,side*11.7,z,side<0?Math.PI/2:-Math.PI/2,4.6,{pal:p,solid:true});
+  if(nm==='4Story_Center')place('city','watertower',side*12.5,z+1.5,0,5,{y:23.4});
+  if(nm==='3Story_Slim'){place('city','bush',side*11.5,z+3,0,8);place('city','bush',side*11.5,z-3,0,8)}}
+OUT.cols.push({x1:5,x2:17,z1:-10,z2:62},{x1:-17,x2:-5,z1:-10,z2:62});
+for(const z of[50,30,10,-6])for(const s of[-1,1])place('city','streetlight',s*4.75,z,s>0?0:Math.PI,5);
+place('city','trafficlight_B',4.75,20.5,0,5);place('city','trafficlight_B',-4.75,29.5,Math.PI,5);
+place('city','trafficlight_B',4.75,-9.5,0,5);place('city','trafficlight_B',-4.75,-9.5,Math.PI,5);
+for(const[x,z]of[[4.6,43],[-4.6,15],[4.6,-2]])place('city','firehydrant',x,z,0,5);
+for(const[x,z,r]of[[-4.6,38,Math.PI/2],[4.6,6,-Math.PI/2],[-4.6,-3,Math.PI/2]])place('city','bench',x,z,r,5);
+for(const[x,z]of[[4.5,33],[-4.5,47],[-4.5,2]])place('city','trash_A',x,z,0,6);
+for(const[n,x,z,r]of[['car_sedan',3.8,12,0],['car_stationwagon',3.8,40,Math.PI],['car_hatchback',-3.8,52,0]]){place('city',n,x,z,r,5,{y:.35,solid:true})}
+/* moving traffic */
+function carPath(n,pts,off){const m=place('city',n,pts[0][0],pts[0][1],0,5,{y:.35});const L=[];let tot=0;for(let i=1;i<pts.length;i++){const d=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);L.push(d);tot+=d}
+  OUT.cars.push({m,pts,L,tot,s:off*tot,v:9})}
+const NB=[[1.6,90],[1.6,-13.4],[-80,-13.4]],SB=[[80,-16.6],[-1.6,-16.6],[-1.6,90]];
+carPath('car_taxi',NB,0);carPath('car_police',NB,.5);carPath('car_sedan',SB,.25);carPath('car_hatchback',SB,.75);
+/* plaza */
+flat(60,12,0xd9d2c3,0,-25.8,.03);
+for(const x of[-22,-16,16,22])for(const z of[-23,-28]){cyl(.18,.25,1.6,0x6b4a2f,x,0,z,true,6);add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.4,0),M(0x4f8f4a)),x,2.6,z)}
+for(const x of[-9,-6,6,9])place('city','bush',x,-21,0,9);
+/* the Capitol */
+const cream=0xeee8da,shade=0xd9d1bf;
+box(44,9,15,cream,0,0,-38.5,true);box(14,7,12,shade,-29,0,-38.5);box(14,7,12,shade,29,0,-38.5);
+for(let x=-20;x<=20;x+=2.6)if(Math.abs(x)>9){box(1,2,.1,0x55657a,x,1.5,-30.95);box(1,1.6,.1,0x55657a,x,5.2,-30.95)}
+box(18,.25,4,shade,0,0,-29);box(17,.25,3,shade,0,.25,-29.5);box(16,.25,2,shade,0,.5,-30);
+for(const x of[-7,-4.6,-2.2,2.2,4.6,7])cyl(.38,.42,6.8,0xf7f3ea,x,.5,-28.8,true,10);
+box(16.4,1.1,2.8,cream,0,7.3,-29.6);
+{const sh=new THREE.Shape();sh.moveTo(-8.2,0);sh.lineTo(8.2,0);sh.lineTo(0,2.6);sh.lineTo(-8.2,0);add(new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:2.4,bevelEnabled:false}),M(cream)),0,8.4,-30.8)}
+box(3,4.2,.15,0x4a3524,0,.75,-30.98);
+const glow=add(new THREE.Mesh(new THREE.PlaneGeometry(3,4.2),new THREE.MeshBasicMaterial({color:lin(0xf2c230),transparent:true,opacity:0})),0,2.85,-30.88);
+cyl(6.5,6.5,4,cream,0,9,-38.5,false,24);
+for(let i=0;i<16;i++){const a=i/16*Math.PI*2;cyl(.18,.18,3.4,0xf7f3ea,Math.sin(a)*6.9,9.2,-38.5+Math.cos(a)*6.9,false,6)}
+cyl(7.3,7.3,.5,shade,0,12.6,-38.5,false,24);
+add(new THREE.Mesh(new THREE.SphereGeometry(6.6,24,12,0,Math.PI*2,0,Math.PI/2),M(0xf6f2e8)),0,13,-38.5);
+cyl(.9,.9,2,cream,0,19.4,-38.5,false,10);cyl(0,.9,1.4,0xf6f2e8,0,21.4,-38.5,false,10);
+for(const s of[-1,1]){cyl(.08,.08,9,0xd0d0d0,s*10,0,-22,false,6);flag(s*10+1.15,8.2,-22)}
+OUT.door={x1:-1.8,x2:1.8,z1:-31,z2:-29.6,to:'in',spawn:[0,19,Math.PI],mark:[0,5.4,-30.5]};
+OUT.bound=p=>{p.z=Math.min(58,Math.max(-31.5,p.z));p.x=Math.max(-24,Math.min(24,p.x))};
+const P=npc({name:'Penny',sex:'female',skin:'dark',hair:['Hair_Buns'],hairColor:0x2a1a10,top:0x22355e,bottom:0x2b2f3a,jacket:true,step:0,idle:()=>`The doors are open. The clerk's desk with the hopper is just inside.`},3.5,-24.5);
+npc({name:'Lobby',sex:'male',skin:'light',hair:['Hair_SimpleParted'],hairColor:0x9a9a9a,top:0x6b6f78,bottom:0x55595f,jacket:true,step:-1,idle:()=>`I'm a lobbyist. I can share research and push hard for your bill, but I can't introduce it. Only a member of Congress can do that.`},3.9,24,-Math.PI/2);
+npc({name:'Jada',sex:'female',skin:'dark',tint:0xe2c2a6,hair:['Hair_Long'],hairColor:0x15100c,top:0xd9822b,bottom:0x3b5a8a,step:-1,idle:()=>`I'm a constituent! I emailed my representative about a bill last week. Anyone can contact their members of Congress.`},3.9,47,-Math.PI/2);
+const walkers=[];
+for(const[x,z0,z1,o]of[[-4.3,-6,56,0],[-4.3,-6,56,.55],[4.3,-6,8,.3]]){const ch=extra({...randomPerson(),anim:'Walk_Loop'},x,z0);walkers.push({ch,x,z0,z1,t:o*2})}
+
+/* ---------- inside: the Capitol hall ---------- */
+const IN=W=world(0x3a3128,false);
+const tile=tex(128,128,g=>{g.fillStyle='#ece6da';g.fillRect(0,0,128,128);g.fillStyle='#ddd3c1';g.fillRect(0,0,64,64);g.fillRect(64,64,64,64)});tile.wrapS=tile.wrapT=THREE.RepeatWrapping;tile.repeat.set(14,12);
+flat(56,46,new THREE.MeshLambertMaterial({map:tile}),0,0);
+const wall=0xd8ccb2,wood=0x6b4226;
+box(57,6,1,wall,0,0,-23.5,true);box(1,6,47,wall,-28.5,0,0,true);box(1,6,47,wall,28.5,0,0,true);
+box(26,1.2,1,wall,-15,0,23.5,true);box(26,1.2,1,wall,15,0,23.5,true);box(4,3,.2,0x4a3524,0,0,24.2);
+for(const x of[-5,0,5]){box(2.2,2.8,.1,wood,x,1.8,-22.95);box(1.8,2.4,.1,[0x55657a,0x7a5a45,0x4f6a5a][(x+5)/5],x,2,-22.9)}
+flat(11,11,0xc9b98f,0,0,.02);flat(6.5,6.5,0x1f3b73,0,0,.03);
+{const s=new THREE.Mesh(new THREE.PlaneGeometry(6,1),words('E pluribus unum',6,1,'#f2c230'));s.rotation.x=-Math.PI/2;add(s,0,.05,0)}
+for(let i=0;i<8;i++){const a=(i+.5)/8*Math.PI*2;cyl(.4,.45,6,0xf3eee4,Math.sin(a)*7.5,0,Math.cos(a)*7.5,true,10)}
+for(const[x,z,r]of[[-9.5,4,Math.PI/2],[9.5,4,-Math.PI/2],[-9.5,-4,Math.PI/2],[9.5,-4,-Math.PI/2]])place('city','bench',x,z,r,5);
+function chair(x,z,c=0x3b2a1e){box(.9,.55,.8,c,x,0,z);box(.9,1.1,.15,c,x,.55,z+.38)}
+/* clerk + hopper */
+box(4.5,1.1,1.3,wood,6,0,14.6,true);box(.9,.5,.7,0x4a2c17,6.9,1.1,14.6);floorLabel('Clerk and hopper',6,17.4,7);
+/* committee room */
+flat(14,10,0xb9a27a,-19,7,.02);box(8,1,1.2,wood,-20,0,4,true);box(1.2,1,4,wood,-23.4,0,6.6,true);box(1.2,1,4,wood,-16.6,0,6.6,true);
+for(let x=-23;x<=-17;x+=1.5)box(.7,1.3,.6,0x3b2a1e,x,0,3);floorLabel('Committee room',-19,12.9);
+/* rules committee */
+flat(14,8,0x8fa37f,-19,-6,.02);box(5,1,1.6,wood,-20,0,-8,true);for(const x of[-21.6,-20,-18.4])box(.7,1.3,.6,0x3b2a1e,x,0,-9.2);floorLabel('Rules Committee',-19,-1.2);
+/* House chamber */
+flat(20,10,0x34548f,-16,-17,.02);box(8,1.6,1.6,wood,-16,0,-21.4,true);box(4,2.4,1,0x5a361d,-16,0,-22.4);flag(-16,4.6,-22.9,3);
+const seats=[];
+for(const z of[-16.5,-14])for(let x=-25;x<=-7;x+=1.8)if(Math.abs(x+16)>1.4){chair(x,z,0x2c3e66);seats.push([x,z])}
+floorLabel('House chamber',-16,-10.9);
+/* Senate chamber */
+flat(20,10,0x7b2d34,16,-17,.02);box(8,1.6,1.6,wood,16,0,-21.4,true);box(4,2.4,1,0x5a361d,16,0,-22.4);flag(16,4.6,-22.9,3);
+for(const z of[-16.5,-14])for(let x=7;x<=25;x+=2.2)if(Math.abs(x-16)>1.4){box(1.2,.9,.6,0x7a4a26,x,0,z-.9);chair(x,z,0x5a2a22);seats.push([x,z])}
+floorLabel('Senate chamber',16,-10.9);
+[1,4,7,12,15,19,22,25].forEach((i,k)=>{if(seats[i])extra({...randomPerson(),anim:k%2?'Sitting_Talking_Loop':'Sitting_Idle_Loop'},seats[i][0],seats[i][1]+.1,Math.PI)});
+/* staff walking the hall */
+for(const[x,z0,z1,o]of[[-10.5,-8,16,0],[10.5,-8,16,.5]]){const ch=extra({...randomPerson(),jacket:true,anim:'Walk_Formal_Loop'},x,z0);walkers.push({ch,x,z0,z1,t:o*20,sp:1.55})}
+/* conference room */
+flat(14,10,0x9a8a6a,19,7,.02);cyl(2,2,1,wood,20,0,7,true,20);for(let i=0;i<6;i++){const a=i/6*Math.PI*2;box(.6,1.2,.6,0x3b2a1e,20+Math.sin(a)*2.7,0,7+Math.cos(a)*2.7)}floorLabel('Conference room',19,12.9);
+IN.door={x1:-2,x2:2,z1:21.8,z2:25,to:'out',spawn:[0,-27.6,0],mark:[0,4,22.6]};
+IN.bound=p=>{p.x=Math.max(-27.5,Math.min(27.5,p.x));p.z=Math.max(-22.5,Math.min(23,p.z))};
+const later=n=>()=>step<n.step?`Your bill isn't ready for me yet. ${OBJ[step]}`:`Great work. Keep H.R. ${hr} moving!`;
+const NP=[P,
+ npc({name:'Clerk Hayes',sex:'male',skin:'light',tint:0xe7c3a2,hair:['Hair_Buzzed'],hairColor:0x3b2a1a,top:0x3e5c3a,jacket:true,step:1},6,13.4),
+ npc({name:'Chair Okafor',sex:'male',skin:'dark',hair:['Hair_Buzzed','Hair_Beard'],hairColor:0x111111,top:0x7a2e3b,jacket:true,step:2},-20,9.3),
+ npc({name:'Chair Dalton',sex:'female',skin:'light',hair:['Hair_Long'],hairColor:0xb08a50,top:0x445a73,jacket:true,step:3},-20,-5.8),
+ npc({name:'Speaker Reyes',sex:'male',skin:'light',tint:0xc8946e,hair:['Hair_SimpleParted'],hairColor:0x2a1a12,top:0x22304f,jacket:true,step:4},-16,-19.6),
+ npc({name:'Senator Vance',sex:'female',skin:'light',tint:0xe7c3a2,hair:['Hair_Buns'],hairColor:0x8a8a8a,top:0x6a3d7a,jacket:true,step:5},16,-19.6),
+ npc({name:'Rep. Lin',sex:'female',skin:'light',tint:0xf0d8bc,hair:['Hair_Long'],hairColor:0x101010,top:0x2f6f73,jacket:true,step:6},16.6,7,-Math.PI/2),
+ npc({name:'Scoop',sex:'male',skin:'dark',tint:0xe2c2a6,hair:['Hair_SimpleParted'],hairColor:0x2b1d14,top:0xb3262e,bottom:0x3b5a8a,step:7},0,1.6)];
+for(const n of NP.slice(1))n.idle=later(n);
+
+/* ---------- player, marker, state ---------- */
+W=OUT;
+const LOOKS=[{sex:'male',skin:'dark',hair:['Hair_Buzzed'],hairColor:0x111111},{sex:'male',skin:'light',tint:0xc8946e,hair:['Hair_SimpleParted'],hairColor:0x1b1410},
+ {sex:'male',skin:'light',hair:['Hair_SimpleParted'],hairColor:0x6b4a2a},{sex:'female',skin:'dark',hair:['Hair_Long'],hairColor:0x15100c},
+ {sex:'female',skin:'light',tint:0xc8946e,hair:['Hair_Buns'],hairColor:0x2a1a10},{sex:'female',skin:'light',hair:['Hair_Long'],hairColor:0xb08a50}];
+let me=null,player=new THREE.Group();player.position.set(0,0,48);player.rotation.y=Math.PI;OUT.scene.add(player);
+function setLook(i){if(me)player.remove(me.g);
+  me=makeChar({...LOOKS[i],top:0x1f3b73,bottom:0x4a4f5a,jacket:true});player.add(me.g)}
+setLook(0);
+const marker=new THREE.Group();
+marker.add(new THREE.Mesh(new THREE.OctahedronGeometry(.42),new THREE.MeshBasicMaterial({color:lin(0xf2c230)})));
+OUT.scene.add(marker);
+
+const OBJ=['Talk to Penny on the Capitol steps.','Go inside and find Clerk Hayes at the hopper.','Committee room (west side): talk to Chair Okafor.','Rules Committee (west side): talk to Chair Dalton.','House chamber (northwest): talk to Speaker Reyes.','Senate chamber (northeast): talk to Senator Vance.','Conference room (east side): talk to Rep. Lin.','Rotunda: Scoop has breaking news.','Done!'];
+const BILLS=[{name:'Student Transit Pass Act',desc:'Free city bus passes for high school students',cm:0},{name:'Veterans Job Training Act',desc:'Paid job training for recent veterans',cm:1},{name:'Main Street Startup Act',desc:'Grants to help new small businesses open',cm:2}];
+const CMTE=['Transportation and Infrastructure',`Veterans' Affairs`,'Small Business','Armed Services'];
+const MAX=140;
+let mode='title',step=0,score=0,bill=null,hr=0,t0=0,busy=false,name='',period='',walkT=0,lastPrompt='';
+const keys={};
+$('#steps').innerHTML=Array.from({length:8},()=>'<li></li>').join('');
+function hud(){$('#obj').textContent=step===1&&W===OUT?'Go inside the Capitol and find Clerk Hayes at the hopper.':OBJ[step];
+  [...$('#steps').children].forEach((li,i)=>li.className=i<step?'on':i===step?'now':'');
+  $('#pts').textContent=score;$('#billtag').textContent=bill?`H.R. ${hr} · ${bill.name}`:''}
+let toastT;function toast(s){const t=$('#toast');t.textContent=s;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
+/* ---------- dialogue ---------- */
+const dlg=$('#dlg');
+const hd=n=>`<div class="hd"><span class="av" style="background:#${(n.top||0x1f3b73).toString(16).padStart(6,'0')}">${n.name.replace(/^(Clerk|Chair|Speaker|Senator|Rep\.) /,'')[0]}</span>${n.name}</div>`;
+function open(html,go){dlg.innerHTML=html;dlg.hidden=false;const b=dlg.querySelector('[data-k=go]');if(b&&go)b.onclick=go}
+const goBtn='<div class="opts"><button class="go" data-k="go">Continue ▸</button></div>';
+const say=(n,t)=>new Promise(r=>open(`${hd(n)}<p>${t}</p>${goBtn}`,r));
+const choose=(n,t,opts)=>new Promise(r=>{open(`${hd(n)}<p class="q">${t}</p><div class="opts">${opts.map((o,i)=>`<button class="op" data-k="${i+1}"><kbd>${i+1}</kbd><span>${o}</span></button>`).join('')}</div>`);
+  dlg.querySelectorAll('.op').forEach((b,i)=>b.onclick=()=>r(i))});
+function ask(n,q){return new Promise(res=>{let tries=0;
+  open(`${hd(n)}<p class="q">${q.q}</p><div class="opts">${q.o.map((o,i)=>`<button class="op" data-k="${i+1}"><kbd>${i+1}</kbd><span>${o}</span></button>`).join('')}</div><p class="fb"></p>`);
+  const ops=[...dlg.querySelectorAll('.op')],fb=dlg.querySelector('.fb');
+  const finish=(ok,p)=>{ops.forEach((b,i)=>{b.disabled=true;if(i===q.a)b.classList.add('good')});
+    fb.innerHTML=`<b class="${ok?'okc':'noc'}">${ok?`Correct! +${p}`:'The right answer is highlighted.'}</b> ${q.w}`;
+    fb.insertAdjacentHTML('afterend',goBtn);dlg.querySelector('[data-k=go]').onclick=res};
+  ops.forEach((b,i)=>b.onclick=()=>{if(i===q.a){const p=tries?5:10;score+=p;hud();finish(true,p)}
+    else{tries++;b.disabled=true;b.classList.add('bad');if(tries<2)fb.innerHTML='<b class="noc">Not quite.</b> Try again for 5 points.';else finish(false,0)}})})}
+function vote(n,title,rows,note){return new Promise(res=>{
+  open(`${hd(n)}<p class="q">${title}</p>${rows.map((v,i)=>`<div class="vr"><span>${v.label}</span><div class="vb"><i class="y" id="vy${i}"></i><i class="n" id="vn${i}"></i><b style="left:${v.need/v.total*100}%"></b></div><span class="vc" id="vc${i}">0–0</span></div>`).join('')}<p class="sm">${note} Blue = yea, red = nay, black line = votes needed.</p>${goBtn}`,res);
+  const s=performance.now();const tick=t=>{const k=Math.min(1,(t-s)/1800);rows.forEach((v,i)=>{const y=Math.round(v.yea*k),x=Math.round(v.nay*k);$('#vy'+i).style.width=y/v.total*100+'%';$('#vn'+i).style.width=x/v.total*100+'%';$('#vc'+i).textContent=`${y}–${x}`});if(k<1)requestAnimationFrame(tick)};requestAnimationFrame(tick)})}
+
+/* ---------- the stations ---------- */
+const ST=[
+async n=>{await say(n,`Hi, Representative ${esc(name)}! I'm Penny, a congressional page.`);
+ await say(n,`Today you'll carry your own bill the whole way: the hopper, committee, the Rules Committee, the House floor, the Senate, a conference committee and the President.`);
+ await say(n,'A right answer on the first try earns 10 points; on the second try, 5. Quick warm-up before I open the doors:');
+ await ask(n,{q:'How many voting members are in the House of Representatives?',o:['100','435','538','50'],a:1,w:'The House has 435 voting members, divided among the states by population. The Senate has 100, two per state. (538 is the number of electoral votes.)'});
+ await say(n,`Perfect. The doors are open. Clerk Hayes is at the hopper just inside.`)},
+async n=>{await say(n,'Welcome to the House side. Anyone can suggest an idea for a law, but only a member of Congress can formally introduce a bill. Which bill are you sponsoring?');
+ bill=BILLS[await choose(n,'Choose your bill:',BILLS.map(b=>`<b>${b.name}</b><br><span class="sm">${b.desc}</span>`))];hr=1000+Math.floor(Math.random()*8999);hud();me.once('Interact');
+ await ask(n,{q:'How does a House member formally introduce a bill?',o:['Reads it aloud to the President',`Drops it in the hopper at the clerk's desk`,'Collects 10,000 voter signatures','Posts it online for a public vote'],a:1,w:`In the House, a member introduces a bill by placing it in the hopper, a box at the clerk's desk. The bill then gets a number.`});
+ await ask(n,{q:'Which kind of bill must start in the House, not the Senate?',o:['Bills about the military','Bills for raising revenue (taxes)','Treaties with other countries','Bills that create new courts'],a:1,w:'Article I, Section 7 says all bills for raising revenue start in the House. Treaties are not bills at all: the Senate approves them by a two-thirds vote.'});
+ await say(n,`Your bill is now <b>H.R. ${hr}</b>. The Speaker refers it to a committee. Head to the committee room on the west side.`)},
+async n=>{await say(n,`I'm Representative Okafor, committee chair. Committees are where Congress does most of its detailed work. Let's look at H.R. ${hr}.`);
+ await ask(n,{q:`Your bill is the ${bill.name}. Which House committee should it be referred to?`,o:CMTE,a:bill.cm,w:`Bills go to the committee that covers their subject, so the ${bill.name} goes to ${CMTE[bill.cm]}.`});
+ await ask(n,{q:'The committee holds a markup. What happens in a markup?',o:['The President marks the bill approved','Members debate and amend the bill line by line','Citizens vote on the bill online','The bill is printed in newspapers'],a:1,w:'In a markup, committee members go through the bill, offer amendments and vote on changes before deciding whether to report it to the full House.'});
+ await ask(n,{q:'What happens to most bills sent to committee?',o:['They become law within a month','They go straight to the Supreme Court','They die in committee without a floor vote','They are sent to the states for approval'],a:2,w:'Committees act as filters. Most bills introduced in Congress never make it out of committee.'});
+ await say(n,'Good news: the committee voted to report your bill. Before the full House debates it, the Rules Committee sets the terms. Its room is just north of here.')},
+async n=>{await say(n,`Chair Dalton, Rules Committee. Every major bill needs a "rule" before it reaches the House floor.`);
+ await ask(n,{q:'What does the House Rules Committee decide?',o:['Whether the bill is constitutional','How long the bill is debated and which amendments are allowed','Who becomes the next Speaker','Which senators vote first'],a:1,w:'The rule sets how much debate time there is and whether, and which, amendments can be offered on the floor.'});
+ await ask(n,{q:'Why does the House limit debate much more strictly than the Senate?',o:['House members serve six-year terms','The Constitution bans debate in the House','With 435 members, the House needs firm limits to get anything done','The Vice President runs House debates'],a:2,w:'The House is more than four times the size of the Senate, so it relies on strict rules and time limits. The smaller Senate allows much longer debate.'});
+ await say(n,`Rule granted. Take H.R. ${hr} to the House chamber in the northwest corner.`)},
+async n=>{await say(n,`Speaker Reyes. The House has debated H.R. ${hr}, and members are ready to vote.`);
+ await ask(n,{q:'If all 435 members vote, how many "yea" votes does your bill need to pass?',o:['100','218','290','435'],a:1,w:'A bill passes the House by a simple majority of those voting. With all 435 voting, that is 218. (290 would be two-thirds, the number needed to override a veto.)'});
+ await vote(n,'House floor vote',[{label:'House',yea:231,nay:204,need:218,total:435}],'');
+ await say(n,`H.R. ${hr} passes the House, 231 to 204! The Senate must now pass the exact same bill. Head to the Senate chamber in the northeast corner.`)},
+async n=>{await say(n,`Senator Vance. Welcome to the Senate, where debate is far less limited. A senator who opposes your bill has started a filibuster.`);
+ await ask(n,{q:'How many senators must vote for cloture to end a filibuster?',o:['51','60','67','100'],a:1,w:'Cloture, the motion to end debate on a bill, needs three-fifths of the Senate: 60 of 100 senators.'});
+ await ask(n,{q:'Under the Constitution, who is the President of the Senate?',o:['The Speaker of the House','The Chief Justice','The Vice President','The Senate Majority Leader'],a:2,w:'The Vice President is President of the Senate and votes only to break a tie. Most days, the president pro tempore or another senator presides.'});
+ await vote(n,'Senate votes',[{label:'Cloture',yea:61,nay:39,need:60,total:100},{label:'Passage',yea:54,nay:46,need:51,total:100}],'Cloture needs 60. Passage needs a simple majority.');
+ await say(n,'The Senate passed it, but senators amended it first, so the House and Senate versions no longer match. Find the conference room on the east side.')},
+async n=>{await say(n,`I'm Representative Lin, one of the conferees chosen from both chambers to work out the differences.`);
+ await ask(n,{q:'The House and Senate passed different versions. What has to happen before the bill can go to the President?',o:['The President picks the version they like better','Both chambers must pass the exact same text','The Supreme Court merges the two versions','The version with more votes wins automatically'],a:1,w:`Only identical text can go to the President. Often a conference committee writes a compromise, and both the House and Senate vote on it again. Sometimes one chamber simply accepts the other's version.`});
+ await vote(n,'Votes on the compromise',[{label:'House',yea:229,nay:206,need:218,total:435},{label:'Senate',yea:53,nay:47,need:51,total:100}],'Both chambers approve the same text.');
+ await say(n,'Both chambers approved the compromise. The final bill goes to the President. Someone in the rotunda is waving you over…')},
+async n=>{await say(n,`Scoop, Peachtree Gazette! Breaking news: the President just vetoed H.R. ${hr}!`);
+ await ask(n,{q:'What does Congress need to override the veto?',o:['A simple majority in the House only','Approval from the Supreme Court','A two-thirds vote in both the House and the Senate','Approval from three-fourths of the states'],a:2,w:'Article I, Section 7: Congress overrides a veto when two-thirds of both the House and the Senate vote to pass the bill again.'});
+ await ask(n,{q:'Suppose instead the President had not signed the bill for 10 days (Sundays excepted) and Congress had adjourned. What happens?',o:['The bill becomes law automatically','The bill dies: a pocket veto','The bill goes back to committee','The Vice President signs it'],a:1,w:'If Congress is still in session, an unsigned bill becomes law after 10 days (Sundays excepted). If Congress has adjourned, the bill dies. That is a pocket veto.'});
+ await say(n,'Back to the real story: Congress is voting on the override right now…');
+ await vote(n,'Veto override',[{label:'House',yea:296,nay:139,need:290,total:435},{label:'Senate',yea:68,nay:32,need:67,total:100}],'An override needs two-thirds of each chamber.');
+ me.play('Dance_Loop');n.ch.play('Dance_Loop');
+ await say(n,`The override succeeds! H.R. ${hr}, the ${bill.name}, is now law. Congratulations, Representative ${esc(name)}!`)}];
+
+/* ---------- play ---------- */
+function nearest(){let best=null,bd=3.2;for(const n of W.npcs){const d=Math.hypot(n.g.position.x-player.position.x,n.g.position.z-player.position.z);if(d<bd){bd=d;best=n}}return best}
+async function interact(){if(busy||mode!=='play')return;const n=nearest();if(!n)return;busy=true;for(const k in keys)keys[k]=false;$('#prompt').hidden=true;lastPrompt='';
+  const a=Math.atan2(player.position.x-n.g.position.x,player.position.z-n.g.position.z);n.g.rotation.y=a;player.rotation.y=a+Math.PI;me.play('Idle_Loop');n.ch.play('Idle_Talking_Loop');
+  try{if(n.step===step){await ST[step](n);step++;hud();if(step===8){finish();return}}else await say(n,n.idle())}
+  finally{dlg.hidden=true;busy=false;n.g.rotation.y=n.rot;n.ch.play('Idle_Loop')}}
+function go(to){W=to==='in'?IN:OUT;const sp=(to==='in'?OUT:IN).door.spawn;
+  W.scene.add(player);W.scene.add(marker);player.position.set(sp[0],0,sp[1]);player.rotation.y=sp[2];snap();hud()}
+function doorCheck(){const d=W.door,p=player.position;if(p.x>d.x1&&p.x<d.x2&&p.z>d.z1&&p.z<d.z2){if(W===OUT&&step===0){p.z=-29;toast('The doors are locked. Talk to Penny first.')}else go(d.to)}}
+const R=.42;
+function push(p,x,z,r){const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz);if(d<r&&d>1e-4){p.x=x+dx/d*r;p.z=z+dz/d*r}}
+function resolve(p){for(const c of W.cols){const cx=Math.max(c.x1,Math.min(p.x,c.x2)),cz=Math.max(c.z1,Math.min(p.z,c.z2)),dx=p.x-cx,dz=p.z-cz,d=Math.hypot(dx,dz);
+    if(d<R){if(d>1e-4){p.x=cx+dx/d*R;p.z=cz+dz/d*R}else{const o=[p.x-c.x1,c.x2-p.x,p.z-c.z1,c.z2-p.z],m=Math.min(...o);if(m===o[0])p.x=c.x1-R;else if(m===o[1])p.x=c.x2+R;else if(m===o[2])p.z=c.z1-R;else p.z=c.z2+R}}}
+  for(const n of W.npcs)push(p,n.g.position.x,n.g.position.z,.9);
+  for(const c of W.cars){const f=c.m.rotation.y,fx=Math.sin(f),fz=Math.cos(f);for(const k of[-1.2,0,1.2])push(p,c.m.position.x+fx*k,c.m.position.z+fz*k,1.5)}
+  W.bound(p)}
+function move(dt){let dx=0,dz=0;if(keys.w||keys.arrowup)dz--;if(keys.s||keys.arrowdown)dz++;if(keys.a||keys.arrowleft)dx--;if(keys.d||keys.arrowright)dx++;
+  if(dx||dz){const l=Math.hypot(dx,dz);dx/=l;dz/=l;const p=player.position;p.x+=dx*5.5*dt;p.z+=dz*5.5*dt;resolve(p);
+    let d=Math.atan2(dx,dz)-player.rotation.y;d=Math.atan2(Math.sin(d),Math.cos(d));player.rotation.y+=d*Math.min(1,dt*12);me.play('Jog_Fwd_Loop',.2,1.15);doorCheck()}
+  else me.play('Idle_Loop',.25)}
+function traffic(dt){for(const c of OUT.cars){let v=c.v;const pos=c.m.position,f=c.m.rotation.y,fx=Math.sin(f),fz=Math.cos(f);
+    if(W===OUT){const dx=player.position.x-pos.x,dz=player.position.z-pos.z,ah=dx*fx+dz*fz,lat=Math.abs(dx*fz-dz*fx);if(ah>0&&ah<8&&lat<2.2)v=0}
+    c.s=(c.s+v*dt)%c.tot;let s=c.s,i=0;while(i<c.L.length-1&&s>c.L[i]){s-=c.L[i];i++}
+    const a=c.pts[i],b=c.pts[i+1],k=Math.min(1,s/c.L[i]);pos.x=a[0]+(b[0]-a[0])*k;pos.z=a[1]+(b[1]-a[1])*k;
+    let d=Math.atan2(b[0]-a[0],b[1]-a[1])-f;d=Math.atan2(Math.sin(d),Math.cos(d));c.m.rotation.y+=Math.abs(d)>2.5?d:d*Math.min(1,dt*6)}
+  for(const w of walkers){w.t+=dt;const L=w.z1-w.z0,ph=(w.t*(w.sp||1.75))%(2*L);w.ch.g.position.z=ph<L?w.z0+ph:w.z1-(ph-L);w.ch.g.rotation.y=ph<L?0:Math.PI}}
+const look=new THREE.Vector3(),want=new THREE.Vector3(),lt=new THREE.Vector3();
+function snap(){const p=player.position;camera.position.set(p.x,8.5,p.z+10.5);look.set(p.x,1.4,p.z-2.5);camera.lookAt(look)}
+function follow(dt){const p=player.position;want.set(p.x,8.5,p.z+10.5);camera.position.lerp(want,Math.min(1,dt*5));lt.set(p.x,1.4,p.z-2.5);look.lerp(lt,Math.min(1,dt*6));camera.lookAt(look)}
+function markerTo(t){let pos=null;if(step<8){const n=NP[step];pos=n.w===W?[n.g.position.x,3.6,n.g.position.z]:W.door.mark}
+  marker.visible=!!pos;if(pos){marker.position.set(pos[0],pos[1]+Math.sin(t/300)*.15,pos[2]);marker.rotation.y=t/600}
+  glow.material.opacity=step>=1?.25+Math.sin(t/400)*.12:0}
+function promptTick(){if(mode!=='play'||busy){return}const n=nearest(),key=n?n.name:'';if(key===lastPrompt)return;lastPrompt=key;const b=$('#prompt');
+  if(!n){b.hidden=true;return}b.innerHTML=`<kbd>E</kbd>Talk to ${n.name}`;b.hidden=false}
+$('#prompt').onclick=interact;
+/* character picker: live 3D previews drawn from the main renderer */
+const PS=new THREE.Scene();PS.background=lin(0xdfe7f3);PS.add(new THREE.HemisphereLight(0xffffff,0x8a8070,1.1));{const d=new THREE.DirectionalLight(0xfff1dc,1.2);d.position.set(2,4,5);PS.add(d)}
+{const f=new THREE.Mesh(new THREE.CircleGeometry(1.3,32).rotateX(-Math.PI/2),new THREE.MeshLambertMaterial({color:lin(0xc9d3e3)}));PS.add(f)}
+const pcam=new THREE.PerspectiveCamera(30,.75,.1,50);pcam.position.set(0,1.35,6.4);pcam.lookAt(0,1.12,0);
+const pchars=LOOKS.map(l=>{const c=makeChar({...l,top:0x1f3b73,bottom:0x4a4f5a,jacket:true});c.g.visible=false;PS.add(c.g);return c});
+const thumbs=[...document.querySelectorAll('.pick canvas')].map(c=>c.getContext('2d')),stageCtx=$('#stage').getContext('2d');
+function preview(dt,t){const cv=renderer.domElement,pr=renderer.getPixelRatio();renderer.setScissorTest(true);
+  const shot=(i,w,h,ctx,rot)=>{pchars.forEach((c,k)=>c.g.visible=k===i);pchars[i].g.rotation.y=rot;pcam.aspect=w/h;pcam.updateProjectionMatrix();
+    renderer.setViewport(0,0,w,h);renderer.setScissor(0,0,w,h);renderer.render(PS,pcam);
+    ctx.drawImage(cv,0,cv.height-h*pr,w*pr,h*pr,0,0,ctx.canvas.width,ctx.canvas.height)};
+  for(const c of pchars)c.mixer.update(dt);
+  thumbs.forEach((ctx,i)=>shot(i,150,200,ctx,.35));
+  shot(pickI,300,400,stageCtx,Math.sin(t/1600)*.6);
+  pchars.forEach(c=>c.g.visible=false);renderer.setScissorTest(false);renderer.setViewport(0,0,wrap.clientWidth,wrap.clientHeight)}
+let last=performance.now();
+function loop(t){requestAnimationFrame(loop);const dt=Math.min((t-last)/1000,.05);last=t;
+  if(mode==='title'){preview(dt,t);const a=t/9000;camera.position.set(Math.sin(a)*40,15,-14+Math.cos(a)*40);camera.lookAt(0,6,-24)}
+  else{if(mode==='play'&&!busy)move(dt);follow(dt)}
+  traffic(dt);for(const c of W.chars)c.mixer.update(dt);me.mixer.update(dt);
+  markerTo(t);promptTick();renderer.render(W.scene,camera)}
+requestAnimationFrame(loop);
+
+/* ---------- input ---------- */
+addEventListener('keydown',e=>{if(mode!=='play'||e.target.matches('input,select'))return;const k=e.key.toLowerCase();
+  if(!dlg.hidden){if(e.repeat||(e.target.closest&&e.target.closest('#dlg button')&&(k==='enter'||k===' ')))return;
+    if(k==='enter'||k===' '||k==='e'){const b=dlg.querySelector('[data-k=go]');if(b){e.preventDefault();b.click()}}
+    else if(/^[1-4]$/.test(k)){const b=dlg.querySelector(`[data-k="${k}"]`);if(b&&!b.disabled)b.click()}return}
+  if(k.startsWith('arrow')||k===' ')e.preventDefault();
+  if(mode!=='play')return;
+  if(k==='e'||k===' '||k==='enter'){if(!e.repeat)interact();return}
+  keys[k]=true});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+document.querySelectorAll('#pad button').forEach(b=>{const k=b.dataset.key;b.onpointerdown=e=>{e.preventDefault();keys[k]=true};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[k]=false});
+
+$('#start').disabled=false;$('#start').textContent='Start';
+let pickI=0;
+document.querySelectorAll('.pick').forEach(b=>b.onclick=()=>{pickI=+b.dataset.i;document.querySelectorAll('.pick').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'))});
+const begin=()=>{if(mode!=='title')return;name=$('#nm').value.trim();if(!name){$('#err').hidden=false;$('#err').textContent='Type your name first, then press Start.';$('#nm').focus();return}period=$('#pd').value;setLook(pickI);
+  $('#title').hidden=true;$('#hud').hidden=$('#score').hidden=false;$('#pad').classList.add('on');mode='play';t0=Date.now();snap();hud();document.activeElement.blur()};
+$('#start').addEventListener('click',begin);
+$('#nm').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();begin()}});
+
+/* ---------- certificate ---------- */
+function code(s){let h=5381;for(const c of s)h=(h*33^c.charCodeAt(0))>>>0;return h.toString(36).toUpperCase().slice(-6)}
+function finish(){mode='cert';$('#prompt').hidden=true;$('#pad').classList.remove('on');
+  const mins=Math.max(1,Math.round((Date.now()-t0)/60000)),pct=Math.round(score/MAX*100),d=new Date();
+  const date=d.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}),c=code(`${name}|${period}|${score}|${d.toDateString()}|${hr}`);
+  const line=`Capitol Steps: ${name}, Period ${period}, ${score}/${MAX} (${pct}%), H.R. ${hr}, ${date}, code ${c}`;
+  const el=$('#cert');el.innerHTML=`<div class="paper"><p class="k">Capitol Steps · Certificate of passage</p><h2>${esc(name)}</h2>
+   <p>Period ${esc(period)} · guided <b>H.R. ${hr}, the ${bill.name}</b>, from the hopper to law, including a veto override.</p>
+   <div class="big"><span>${score}<small> / ${MAX}</small></span><span>${pct}%</span></div>
+   <dl><div><dt>Date</dt><dd>${date}</dd></div><div><dt>Time played</dt><dd>${mins} min</dd></div><div><dt>Check code</dt><dd>${c}</dd></div></dl>
+   <p class="sm" style="color:#4a5670">Take a screenshot of this certificate (Ctrl + Show windows on a Chromebook) and upload it to Canvas.</p>
+   <div class="btns"><button id="cp">Copy result</button><button id="again">Play again</button></div></div>`;
+  el.hidden=false;
+  $('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(line);$('#cp').textContent='Copied'}catch(e){$('#cp').textContent='Copy blocked: screenshot instead'}};
+  $('#again').onclick=()=>location.reload()}
+})();
+</script>
+</body>
+</html>
